@@ -1,0 +1,73 @@
+version: '3.8'
+
+services:
+  kafka:
+    image: bitnami/kafka:latest
+    container_name: kafka
+    ports:
+      - "9112:9112"  # External access (for producers/consumers)
+      - "9192:9192"  # Internal access (within Docker network)
+    environment:
+      KAFKA_ENABLE_KRAFT: yes
+      KAFKA_KRAFT_CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"
+      KAFKA_CFG_NODE_ID: 1
+      KAFKA_BROKER_ID: 1
+      KAFKA_CFG_PROCESS_ROLES: "broker,controller"
+      KAFKA_CFG_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+
+      # Define listeners with custom ports
+      KAFKA_CFG_LISTENERS: "INTERNAL://kafka:9192,CONTROLLER://kafka:9183,EXTERNAL://0.0.0.0:9112"
+      KAFKA_CFG_ADVERTISED_LISTENERS: "INTERNAL://kafka:9192,EXTERNAL://localhost:9112"
+      KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT"
+      KAFKA_INTER_BROKER_LISTENER_NAME: "INTERNAL"
+      KAFKA_CFG_CONTROLLER_QUORUM_VOTERS: "1@kafka:9183"
+
+      # Allow plaintext communication
+      ALLOW_PLAINTEXT_LISTENER: yes
+
+    volumes:
+      - kafka_data:/bitnami/kafka
+    networks:
+      - kafka_network
+    
+  # Kafka Connect with Debezium
+  kafka-connect:
+    image: debezium/connect:2.5
+    container_name: kafka-connect
+    ports:
+      - "8083:8083"  # Kafka Connect REST API
+    environment:
+      BOOTSTRAP_SERVERS: "kafka:9192"
+      GROUP_ID: "kafka-connect-group"
+      CONFIG_STORAGE_TOPIC: "connect-configs"
+      OFFSET_STORAGE_TOPIC: "connect-offsets"
+      STATUS_STORAGE_TOPIC: "connect-status"
+      KEY_CONVERTER: "org.apache.kafka.connect.json.JsonConverter"
+      VALUE_CONVERTER: "org.apache.kafka.connect.json.JsonConverter"
+      CONNECT_REST_ADVERTISED_HOST_NAME: "kafka-connect"
+      CONNECT_REST_PORT: 8083
+      CONNECT_LOG_LEVEL: INFO
+    depends_on:
+      - kafka
+    networks:
+      - kafka_network
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: kafka-ui
+    ports:
+      - "8188:8080"  # Web UI access changed to port 8188
+    environment:
+      DYNAMIC_CONFIG_ENABLED: "true"
+      KAFKA_CLUSTERS_0_NAME: "local-cluster"
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: "kafka:9192"  # Internal Kafka URL
+    depends_on:
+      - kafka
+    networks:
+      - kafka_network
+
+networks:
+  kafka_network:
+
+volumes:
+  kafka_data:

@@ -1,0 +1,117 @@
+services:
+  # 🔹 PostgreSQL Database
+  db:
+    container_name: postgres_container
+    image: postgres:17.2
+    restart: always
+    networks:
+      - kafka_network
+    environment:
+      POSTGRES_USER: testuser
+      POSTGRES_PASSWORD: testuser123
+      POSTGRES_DB: testdb
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U testuser -d testdb" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    command: postgres -c wal_level=logical
+  pgadmin:
+    container_name: pgadmin_container
+    image: dpage/pgadmin4:8.14
+    restart: always
+    healthcheck:
+      test: [CMD, wget, -O, '-', http://localhost:80/misc/ping]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - kafka_network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 500M
+    environment:
+      PGADMIN_DEFAULT_EMAIL: testuser@gmail.com
+      PGADMIN_DEFAULT_PASSWORD: testuser123
+    ports:
+      - 5050:80
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+
+  # 🔹 Kafka with Kraft Mode
+  kafka:
+    image: bitnami/kafka:latest
+    container_name: kafka
+    restart: always
+    networks:
+      - kafka_network
+    ports:
+      - "9112:9112"  # External access for producers/consumers
+      - "9192:9192"  # Internal access within Docker network
+    environment:
+      KAFKA_ENABLE_KRAFT: yes
+      KAFKA_KRAFT_CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"
+      KAFKA_CFG_NODE_ID: 1
+      KAFKA_BROKER_ID: 1
+      KAFKA_CFG_PROCESS_ROLES: "broker,controller"
+      KAFKA_CFG_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+      KAFKA_CFG_LISTENERS: "INTERNAL://kafka:9192,CONTROLLER://kafka:9183,EXTERNAL://0.0.0.0:9112"
+      KAFKA_CFG_ADVERTISED_LISTENERS: "INTERNAL://kafka:9192,EXTERNAL://localhost:9112"
+      KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT"
+      KAFKA_INTER_BROKER_LISTENER_NAME: "INTERNAL"
+      KAFKA_CFG_CONTROLLER_QUORUM_VOTERS: "1@kafka:9183"
+      ALLOW_PLAINTEXT_LISTENER: yes
+    volumes:
+      - kafka_data:/bitnami/kafka
+
+  # 🔹 Kafka Connect with Debezium for PostgreSQL CDC
+  kafka-connect:
+    image: debezium/connect:2.5
+    container_name: kafka-connect
+    restart: always
+    networks:
+      - kafka_network
+    depends_on:
+      db:
+        condition: service_healthy  # Ensures PostgreSQL is ready before starting
+      kafka:
+        condition: service_started
+    ports:
+      - "8083:8083"  # Kafka Connect REST API
+    environment:
+      - BOOTSTRAP_SERVERS=kafka:9192
+      - GROUP_ID=kafka-connect-group
+      - CONFIG_STORAGE_TOPIC=kafka-connect-configs
+      - OFFSET_STORAGE_TOPIC=kafka-connect-offsets
+      - STATUS_STORAGE_TOPIC=kafka-connect-status
+      - KEY_CONVERTER=org.apache.kafka.connect.json.JsonConverter
+      - VALUE_CONVERTER=org.apache.kafka.connect.json.JsonConverter
+      - CONNECT_REST_PORT=8083
+      - ALLOW_PLAINTEXT_LISTENER=yes
+
+  # 🔹 Kafka UI for monitoring
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: kafka-ui
+    restart: always
+    networks:
+      - kafka_network
+    depends_on:
+      - kafka
+    ports:
+      - "8188:8080"  # Kafka UI on port 8188
+    environment:
+      DYNAMIC_CONFIG_ENABLED: "true"
+networks:
+  kafka_network:
+
+volumes:
+  postgres_data:
+  kafka_data:
+  pgadmin_data:

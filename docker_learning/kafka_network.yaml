@@ -1,0 +1,10 @@
+networks:
+  kafka_network:
+
+services:
+  kafka1:
+    networks:
+      - kafka_network
+  kafka-ui:
+    networks:
+      - kafka_network

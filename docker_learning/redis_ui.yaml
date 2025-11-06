@@ -1,0 +1,14 @@
+# redis-ui-compose.yml
+services:
+  redisinsight:
+    image: redis/redisinsight:latest
+    container_name: redis_ui
+    ports:
+      - 5540:5540
+    networks:
+      - redis-net
+    restart: unless-stopped
+
+networks:
+  redis-net:
+    external: true
